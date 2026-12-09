@@ -6,6 +6,9 @@ import rateLimit from "express-rate-limit";
 import cors from "cors";
 
 const app = express();
+if (process.env.TRUST_PROXY_HOPS === "1") {
+  app.set("trust proxy", 1);
+}
 
 app.use(cors());
 

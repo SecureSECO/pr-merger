@@ -31,6 +31,8 @@ Create .env in root of project
 
     npm start
 
+Set `MERGE_WORKER_ENABLED=false` to serve the lookup API without subscribing to merge events. Set `POLYGON_RPC_URL` to override the default RPC endpoint. Set `TRUST_PROXY_HOPS=1` when the service can only be reached through one reverse proxy.
+
 ## How it works
 
 In the DAO, a proposal can be made with a specific action. If someone wants to merge a pull request, they can make a proposal with an action that triggers the `mergePullRequest` function in the diamond.

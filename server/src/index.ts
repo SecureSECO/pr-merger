@@ -31,13 +31,6 @@ export const cryptr = new Cryptr(process.env.ENCRYPTION_KEY);
 import "./server";
 import { abi } from "./abi";
 
-// Create a provider so we can read from the blockchain
-const provider = new ethers.providers.JsonRpcProvider(
-  process.env.NODE_ENV === "production"
-    ? "https://rpc.ankr.com/polygon"
-    : "https://rpc.ankr.com/polygon_mumbai"
-);
-
 // Keeps track of what pr's have been merged
 export const mergedPullRequests = new Map();
 
@@ -215,42 +208,50 @@ const mergePullRequest = async (
   }
 };
 
-// Create contract instance so we can listen to events
-const contract = new ethers.Contract(
-  process.env.CONTRACT_ADDRESS as any,
-  abi,
-  provider
-);
+if (process.env.MERGE_WORKER_ENABLED === "false") {
+  console.log("Merge worker disabled; serving the pull request lookup API only");
+} else {
+  const rpcUrl =
+    process.env.POLYGON_RPC_URL ||
+    (process.env.NODE_ENV === "production"
+      ? "https://rpc.ankr.com/polygon"
+      : "https://rpc.ankr.com/polygon_mumbai");
+  const provider = new ethers.providers.JsonRpcProvider(rpcUrl);
+  const contract = new ethers.Contract(
+    process.env.CONTRACT_ADDRESS as string,
+    abi,
+    provider
+  );
 
-// Detect the MergePullRequest event. This is emitted when a pull request needs to be merged,
-//  as a result of the execution of the mergePullRequest function. That function is called
-//  when a proposal from the DAO is accepted and executed with a specific action.
-contract.on(
-  "MergePullRequest(string,string,string,string)",
-  async (owner, repo, pull_number, sha) => {
-    try {
-      const pr = mergedPullRequests.get(`${owner}/${repo}#${pull_number}`);
-      if (pr === true) {
-        console.log(
-          `Pull request already merged: (${owner}/${repo}#${pull_number})`
-        );
-        return;
+  // The DAO emits this event after executing an approved merge proposal.
+  contract.on(
+    "MergePullRequest(string,string,string,string)",
+    async (owner, repo, pull_number, sha) => {
+      try {
+        const pr = mergedPullRequests.get(`${owner}/${repo}#${pull_number}`);
+        if (pr === true) {
+          console.log(
+            `Pull request already merged: (${owner}/${repo}#${pull_number})`
+          );
+          return;
+        }
+
+        await handleEvent(owner, repo, pull_number, sha);
+      } catch (error) {
+        console.log("Could not handle event: \n", error);
       }
-
-      await handleEvent(owner, repo, pull_number, sha);
-    } catch (error) {
-      console.log("Could not handle event: \n", error);
     }
-  }
-);
+  );
+
+  const cleanup = () => {
+    contract.removeAllListeners();
+    provider.removeAllListeners();
+    process.exit(0);
+  };
+
+  process.on("SIGINT", cleanup);
+  process.on("SIGTERM", cleanup);
+}
 
 console.log(`🌎 Environment: ${process.env.NODE_ENV}`);
 console.log(`📜 Contract address: ${process.env.CONTRACT_ADDRESS}`);
-
-const cleanup = () => {
-  provider.removeAllListeners();
-  process.exit(0);
-};
-
-process.on("SIGINT", cleanup);
-process.on("SIGTERM", cleanup);
